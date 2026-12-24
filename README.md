@@ -9,7 +9,7 @@
 | Klasör | Ne var? |
 |---|---|
 | `src/main.cpp` | Sensör düğümü kodu: sıcaklık, iki gaz sensörü, hareket sensörü ve OLED ekran. Ölçümleri yaklaşık 1,5 sn'de bir Seri Port'a yazar; bu satırlar aynı zamanda "buradayım" (heartbeat) mesajıdır. |
-| `merkez/merkez_demo.py` | Merkezi bilgisayar demosu: kutuları dinler, 4 sn ses gelmeyen kutuyu "kayıp" sayar, ısınan kutudan kaçınır ve koridor haritasında güvenli yolu yeniden hesaplar (NetworkX, Dijkstra). |
+| `merkez/merkez_demo.py` | Merkezi bilgisayar paneli: kutuları dinler, 4 sn ses gelmeyen kutuyu "kayıp" sayar, ısınan kutudan kaçınır ve koridor haritasında güvenli yolu yeniden hesaplar (NetworkX, Dijkstra). Her kutu için son 2 dakikanın sıcaklık ve MQ-2 grafiklerini gösterir. |
 
 Bu bir ön çalışmadır. Kutular şimdilik bilgisayara USB ile bağlıdır; kablosuz bağlantı (MQTT), LED yön okları, kamera (YOLO) ve Türkçe asistan Bahar dönemine aittir.
 

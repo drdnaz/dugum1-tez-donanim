@@ -12,7 +12,7 @@ Calistirma:  python merkez_demo.py
 Kutulari elle eslemek icin:  python merkez_demo.py --A COM11 --B COM22
 Pencere acmadan deneme:      python merkez_demo.py --test 30
 """
-import argparse, csv, json, os, re, statistics, threading, time
+import argparse, collections, csv, json, os, re, statistics, threading, time
 from datetime import datetime
 
 import networkx as nx
@@ -31,7 +31,8 @@ HARITA.add_edge("Giriş", "A", weight=2)
 HARITA.add_edge("A", "Çıkış", weight=2)
 HARITA.add_edge("Giriş", "B", weight=3)
 HARITA.add_edge("B", "Çıkış", weight=3)
-KONUM = {"Giriş": (110, 250), "A": (450, 120), "B": (450, 380), "Çıkış": (790, 250)}
+KONUM = {"Giriş": (85, 235), "A": (380, 105), "B": (380, 365), "Çıkış": (675, 235)}
+GRAFIK_SN = 120          # grafiklerde gosterilen son sure
 
 KLASOR = os.path.dirname(os.path.abspath(__file__))
 ESLEME = os.path.join(KLASOR, "kutular.json")   # kart seri no -> kutu adi
@@ -46,13 +47,16 @@ class Kutu:
         self.sicaklik = None
         self.duman = None
         self.pir = None
+        self.hava = None             # MQ-135 (mV); bagli degilse -1
+        self.gecmis = collections.deque(maxlen=400)   # (zaman, sicaklik, mq2, mq135)
         self.taban_s = []            # ilk olcumlerden baslangic degeri
         self.taban_d = []
         self.durum = "yok"
 
-    def olcum(self, s, d, p):
+    def olcum(self, s, d, p, h=-1):
         self.son = time.time()
-        self.sicaklik, self.duman, self.pir = s, d, p
+        self.sicaklik, self.duman, self.pir, self.hava = s, d, p, h
+        self.gecmis.append((self.son, s, d, h))
         if s > -100 and len(self.taban_s) < 5:
             self.taban_s.append(s)
         if d >= 0 and len(self.taban_d) < 5:
@@ -136,7 +140,7 @@ class Merkez:
                 if SATIR.match(satir):
                     alan = satir.split(",")
                     with self.kilit:
-                        kutu.olcum(float(alan[1]), int(alan[4]), int(alan[5]))
+                        kutu.olcum(float(alan[1]), int(alan[4]), int(alan[5]), int(alan[3]))
         except Exception:
             pass
         finally:
@@ -185,20 +189,48 @@ RENK = {"çalışıyor": "#1B8A5A", "sıcak": "#E07B00", "duman": "#E07B00",
         "kayıp": "#C62828", "sensör arızası": "#8E24AA", "yok": "#9E9E9E"}
 
 
+def grafik(tv, x, y, w, h, veri, renk, baslik, birim):
+    """Son GRAFIK_SN saniyenin cizgi grafigi."""
+    simdi = time.time()
+    noktalar = [(t, v) for t, v in veri if v is not None and simdi - t <= GRAFIK_SN]
+    tv.create_rectangle(x, y, x + w, y + h, fill="#F7F9F8", outline="#DDE3E0")
+    tv.create_text(x + 8, y + 6, text=baslik, anchor="nw", font=("Segoe UI", 10, "bold"), fill="#37474F")
+    if len(noktalar) < 2:
+        tv.create_text(x + w / 2, y + h / 2 + 6, text="veri yok", font=("Segoe UI", 10), fill="#9E9E9E")
+        return
+    vs = [v for _, v in noktalar]
+    alt, ust = min(vs), max(vs)
+    pay = max((ust - alt) * 0.15, 0.5 if birim == "°C" else 20)
+    alt, ust = alt - pay, ust + pay
+    gx, gy, gw, gh = x + 8, y + 24, w - 16, h - 32
+    xy = []
+    for t, v in noktalar:
+        xy += [gx + gw * (1 - (simdi - t) / GRAFIK_SN), gy + gh * (1 - (v - alt) / (ust - alt))]
+    tv.create_line(*xy, fill=renk, width=2, smooth=True)
+    son = vs[-1]
+    tv.create_text(x + w - 8, y + 6, anchor="ne", font=("Segoe UI", 10, "bold"), fill=renk,
+                   text=("%.1f %s" % (son, birim)) if birim == "°C" else ("%d %s" % (son, birim)))
+
+
 def pencere(m):
     import tkinter as tk
     kok = tk.Tk()
-    kok.title("Merkezi bilgisayar - yangın yönlendirme demosu")
-    ust = tk.Label(kok, font=("Segoe UI", 20, "bold"))
-    ust.pack(fill="x", pady=(10, 0))
-    tuval = tk.Canvas(kok, width=900, height=500, bg="white", highlightthickness=0)
-    tuval.pack()
-    kayit = tk.Listbox(kok, height=8, font=("Consolas", 11))
-    kayit.pack(fill="x", padx=10, pady=(0, 10))
+    kok.title("Merkezi bilgisayar - yangın yönlendirme paneli")
+    kok.configure(bg="white")
+    ust = tk.Label(kok, font=("Segoe UI", 20, "bold"), bg="white")
+    ust.pack(fill="x", pady=(10, 4))
+    orta = tk.Frame(kok, bg="white")
+    orta.pack()
+    tuval = tk.Canvas(orta, width=760, height=470, bg="white", highlightthickness=0)
+    tuval.pack(side="left")
+    panel = tk.Canvas(orta, width=560, height=470, bg="white", highlightthickness=0)
+    panel.pack(side="left", padx=(10, 0))
+    kayit = tk.Listbox(kok, height=7, font=("Consolas", 11))
+    kayit.pack(fill="x", padx=12, pady=(6, 12))
 
-    def ciz():
-        yol = m.guncelle()
+    def harita(yol):
         tuval.delete("all")
+        tuval.create_text(12, 8, text="Koridor haritası", anchor="nw", font=("Segoe UI", 13, "bold"), fill="#37474F")
         yol_kenar = set(zip(yol, yol[1:])) if yol else set()
         for u, v in HARITA.edges():
             on = (u, v) in yol_kenar or (v, u) in yol_kenar
@@ -208,27 +240,52 @@ def pencere(m):
         for d, (x, y) in KONUM.items():
             if d in m.kutular:
                 k = m.kutular[d]
-                tuval.create_oval(x - 55, y - 55, x + 55, y + 55, fill=RENK[k.durum], outline="")
+                tuval.create_oval(x - 52, y - 52, x + 52, y + 52, fill=RENK[k.durum], outline="")
                 tuval.create_text(x, y - 12, text=d, fill="white", font=("Segoe UI", 26, "bold"))
-                tuval.create_text(x, y + 22, text=k.durum, fill="white", font=("Segoe UI", 12, "bold"))
-                bilgi = "%s" % (k.port or "bağlı değil")
-                if k.sicaklik is not None and k.durum != "kayıp":
-                    st = "%.1f °C" % k.sicaklik if k.sicaklik > -100 else "sıcaklık yok"
-                    bilgi += "   %s   MQ-2 %d mV" % (st, k.duman)
-                if k.son is not None and k.durum == "kayıp":
-                    bilgi += "   son mesaj %.0f sn önce" % (time.time() - k.son)
-                tuval.create_text(x, y + 75 if d == "A" else y - 75, text=bilgi, font=("Segoe UI", 12))
+                tuval.create_text(x, y + 22, text=k.durum, fill="white", font=("Segoe UI", 11, "bold"))
             else:
-                tuval.create_rectangle(x - 60, y - 35, x + 60, y + 35, fill="#263238", outline="")
-                tuval.create_text(x, y, text=d, fill="white", font=("Segoe UI", 18, "bold"))
+                tuval.create_rectangle(x - 58, y - 32, x + 58, y + 32, fill="#263238", outline="")
+                tuval.create_text(x, y, text=d, fill="white", font=("Segoe UI", 17, "bold"))
+        lejant = [("çalışıyor", "çalışıyor"), ("sıcak", "sıcak / duman"), ("kayıp", "kayıp"), ("sensör arızası", "sensör arızası")]
+        for i, (anahtar, ad) in enumerate(lejant):
+            lx = 20 + i * 175
+            tuval.create_oval(lx, 448, lx + 14, 462, fill=RENK[anahtar], outline="")
+            tuval.create_text(lx + 20, 455, text=ad, anchor="w", font=("Segoe UI", 10))
+
+    def kartlar():
+        panel.delete("all")
+        for i, ad in enumerate(KUTULAR):
+            k = m.kutular[ad]
+            y0 = i * 238
+            panel.create_rectangle(0, y0, 560, y0 + 226, fill="white", outline="#DDE3E0")
+            panel.create_oval(12, y0 + 10, 52, y0 + 50, fill=RENK[k.durum], outline="")
+            panel.create_text(32, y0 + 30, text=ad, fill="white", font=("Segoe UI", 16, "bold"))
+            panel.create_text(64, y0 + 18, text="Kutu %s · %s" % (ad, k.durum), anchor="w", font=("Segoe UI", 13, "bold"))
+            if k.son is None:
+                alt = "bağlı değil"
+            else:
+                alt = "%s · son mesaj %.1f sn önce" % (k.port or "-", time.time() - k.son)
+                if k.hava is not None and k.hava >= 0:
+                    alt += " · MQ-135 %d mV" % k.hava
+            panel.create_text(64, y0 + 40, text=alt, anchor="w", font=("Segoe UI", 10), fill="#546E7A")
+            veri = list(k.gecmis)
+            grafik(panel, 10, y0 + 62, 265, 154, [(t, s if s > -100 else None) for t, s, _, _ in veri],
+                   "#D84315", "Sıcaklık (son 2 dk)", "°C")
+            grafik(panel, 285, y0 + 62, 265, 154, [(t, d if d >= 0 else None) for t, _, d, _ in veri],
+                   "#1565C0", "MQ-2 duman (son 2 dk)", "mV")
+
+    def ciz():
+        yol = m.guncelle()
+        harita(yol)
+        kartlar()
         if yol:
             ust.config(text="Güvenli yol: " + " → ".join(yol), fg="#2E7D32")
         else:
             ust.config(text="Güvenli yol yok: sabit çıkış işaretlerini izleyin", fg="#C62828")
         kayit.delete(0, "end")
-        for o in m.olaylar[-8:]:
+        for o in m.olaylar[-7:]:
             kayit.insert("end", o)
-        kok.after(250, ciz)
+        kok.after(500, ciz)
 
     ciz()
     kok.mainloop()
