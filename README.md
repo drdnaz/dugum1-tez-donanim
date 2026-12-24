@@ -1,46 +1,60 @@
-# Dugum 1 — ESP32-S3 Sensör Düğümü
+# Düğüm 1: ESP32-S3 sensör düğümü ve merkez demosu
 
 **Proje:** Çok Koridorlu Kritik Tesislerde Acil Durum Yönetimi İçin Arızaya Dayanıklı IoT ve Çok Kipli Yapay Zekâ Tabanlı Karar Destek Sistemi
 **Öğrenci:** Durdane Naz BABAOĞLU — 221401028 (Takım YYI-1028)
 **Danışman:** Doç. Dr. Yıldıran YILMAZ
-**Bölüm:** REÜ Mühendislik ve Mimarlık Fakültesi
+**Bölüm:** REÜ Mühendislik ve Mimarlık Fakültesi, Bilgisayar Mühendisliği
 
-## Amaç
-Bu depo, tezin donanım ayağı için hazırlanan ilk sensör düğümünün (Düğüm 1) PlatformIO projesini içerir. Düğüm; sıcaklık, gaz (hava kalitesi) ve hareket verisini okuyup hem Seri Port'a hem bir OLED ekrana yazdırır. Bu kod, final tezin E1-E6 deney serisi için donanım ön çalışmasıdır.
-
-## Donanım
-- ESP32-S3-DevKitC-1 (N16R8: 16 MB flash, 8 MB OPI PSRAM)
-- DS18B20 dijital sıcaklık sensörü (OneWire, pull-up dirençli)
-- MQ-135 gaz sensörü (analog çıkış, 10 kΩ/20 kΩ gerilim bölücüyle 3,3 V'a indirilmiş)
-- SSD1306 0.96" I2C OLED ekran (128x64)
-- HW-416A (AM312) PIR hareket sensörü
-
-### Pin bağlantıları
-| Sensör | ESP32-S3 Pin |
+## İçerik
+| Klasör | Ne var? |
 |---|---|
-| OLED SDA | GPIO 8 |
-| OLED SCK | GPIO 9 |
-| DS18B20 veri | GPIO 4 |
-| MQ-135 AO (bölücü sonrası) | GPIO 1 |
-| PIR OUT | GPIO 5 |
+| `src/main.cpp` | Sensör düğümü kodu: sıcaklık, iki gaz sensörü, hareket sensörü ve OLED ekran. Ölçümleri yaklaşık 1,5 sn'de bir Seri Port'a yazar; bu satırlar aynı zamanda "buradayım" (heartbeat) mesajıdır. |
+| `merkez/merkez_demo.py` | Merkezi bilgisayar demosu: kutuları dinler, 4 sn ses gelmeyen kutuyu "kayıp" sayar, ısınan kutudan kaçınır ve koridor haritasında güvenli yolu yeniden hesaplar (NetworkX, Dijkstra). |
 
-Güç: MQ-135 ve PIR 5V (ESP32 5Vin); DS18B20 ve OLED 3,3V (ESP32 3V3). Tüm GND'ler ortak.
+Bu bir ön çalışmadır. Kutular şimdilik bilgisayara USB ile bağlıdır; kablosuz bağlantı (MQTT), LED yön okları, kamera (YOLO) ve Türkçe asistan Bahar dönemine aittir.
 
-## Kurulum
-1. [VS Code](https://code.visualstudio.com/) + [PlatformIO IDE](https://platformio.org/platformio-ide) eklentisini kurun.
-2. Bu depoyu klonlayın, klasörü VS Code'da açın.
-3. Kartı USB ile bağlayın (COM/UART portu).
-4. PlatformIO'dan **Build** (✓) ve **Upload** (→) komutlarını çalıştırın.
-5. **Monitor** (🔌) ile Seri Port çıktısını izleyin (115200 baud).
+## Kartlar
+Kod üç kartta derlenir; kart, VS Code'un alt çubuğundaki ortam seçicisinden seçilir.
 
-İlk derlemede ESP32-S3 araç zinciri (~1,6 GB) otomatik indirilir; hızlı bir internet bağlantısı önerilir.
+| Ortam | Kart | Not |
+|---|---|---|
+| `mini` (varsayılan) | ESP32-S3-MINI-1 (DevKitM-1 benzeri, 8 MB flash) | Güncel kart. Kablo **UART** girişine takılır |
+| `dugum1` | ESP32-S3-DevKitC-1 N16R8 | 16 MB flash, 8 MB OPI PSRAM |
+| `esp8266` | NodeMCU (ESP8266) | Geçici test kartı; tek analog giriş olduğundan yalnız MQ-2 |
 
-## Durum (06.12.2026 itibarıyla)
-- ✅ DS18B20 sıcaklık sensörü ve OLED ekran doğrulandı, çalışıyor.
-- ⚠️ MQ-135 ve PIR sensörlerinde güç hattı kaynaklı bir bağlantı sorunu tespit edildi, hata ayıklama sürecindedir.
+## Bağlantılar (ESP32-S3)
+Breadboard'da sol kırmızı hat **3,3 V** (3V3), sağ kırmızı hat **5 V** (5V), maviler **GND** ve birbirine köprülü. İki kırmızı hat birbirine bağlanmaz.
 
-## Yapay Zekâ Kullanımı
-Bu projenin kodu ve dokümantasyonu hazırlanırken Claude (Anthropic) yapay zekâ aracından; geliştirme ortamı kurulumu, donanım bağlantı planlaması ve hata ayıklama sürecinde yardım alınmıştır. Teknik doğrulama (derleme, yükleme, ölçüm) gerçek donanım üzerinde yapılmıştır.
+| Parça | Bağlantı |
+|---|---|
+| OLED SSD1306 | VDD 3,3 V · SDA **GPIO 8** · SCK **GPIO 9** |
+| DS18B20 sıcaklık | 3,3 V · veri **GPIO 4** · veri ile 3,3 V arasında 4,7–5 kΩ |
+| MQ-2 duman | 5 V · AO → 10 kΩ → **GPIO 2** → 10 kΩ → GND |
+| MQ-135 hava kalitesi | 5 V · AO → 10 kΩ → **GPIO 1** → 10 kΩ → GND |
+| PIR | 5 V · OUT **GPIO 5** |
+
+Gaz sensörlerindeki iki direnç, 5 V'a kadar çıkan sinyali yarıya indirir; kartın girişi 3,3 V'u aşmamalıdır.
+GPIO 0, 3, 19, 20, 45, 46, 48 ve TX/RX kartın açılışı ve USB için kullanıldığından boş bırakılır.
+
+## Çalıştırma
+1. VS Code + PlatformIO IDE eklentisiyle klasörü açın, **Upload** (→) ile kodu karta yükleyin.
+2. Merkez demosu için Python 3, `pyserial` ve `networkx` gerekir:
+   ```
+   pip install pyserial networkx
+   python merkez/merkez_demo.py
+   ```
+   İlk takılan kart A, ikincisi B olur; kartlar seri numarasıyla hatırlanır. Pencere açmadan denemek için `--test 30`.
+3. Her çalıştırma olayları saatiyle `merkez/olaylar_*.csv` dosyasına yazar.
+
+## Durum (23.12.2026)
+- ✅ ESP32-S3-MINI-1 düğümünde sıcaklık, MQ-2, MQ-135 ve ekran çalışıyor.
+- ✅ Merkez demosu: kablo çekildiğinde kutu son mesajdan 4,0 sn sonra "kayıp" sayıldı; yol hesabı 0,1–0,2 ms (tek deneme).
+- ✅ Eksik ya da bozuk sıcaklık sensörü −127 değeriyle "sensör arızası" olarak tanınıyor.
+- ❌ Denenen iki PIR sensörü arızalı (biri hiç algılamıyor, biri sürekli tetikleniyor); kart pini sağlam.
+- Daha önce: 06.12 ESP32-S3 N16R8 ile ilk deneme; 18.12 ESP8266 ile geçici denemeler.
+
+## Yapay zekâ kullanımı
+Kod ve dokümantasyon hazırlanırken Claude (Anthropic) yapay zekâ aracından yardım alınmıştır: kodun yazımı, bağlantı planı ve hata ayıklama. Devre yazar tarafından kurulmuş; derleme, yükleme ve ölçümler gerçek donanımda yapılmıştır.
 
 ## Lisans
-Bu proje bir lisans eğitimi bitirme tezi kapsamında hazırlanmaktadır; akademik amaçlı paylaşılmaktadır.
+Lisans bitirme tezi kapsamında, akademik amaçla paylaşılmaktadır.
